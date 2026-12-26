@@ -1,0 +1,6 @@
+{
+  "name": "Eidgah Blood Bank",
+  "description": "Social media blood donation community app for Eidgah Blood Bank with donor verification, live donation tracking, Bangla/English toggle, and admin/moderator panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,217 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global application configuration including blue tick expiry duration.",
+      "type": "object",
+      "properties": {
+        "blueTickDurationDays": { "type": "integer", "description": "Total days blue tick stays active after blood donation" },
+        "blueTickValue": { "type": "integer", "description": "Numeric duration configured by admin" },
+        "blueTickUnit": { "type": "string", "enum": ["days", "months", "years"] },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["blueTickDurationDays", "blueTickValue", "blueTickUnit", "updatedAt"]
+    },
+    "TelegramConfig": {
+      "title": "TelegramConfig",
+      "description": "Admin-only Telegram bot token and target chat ID.",
+      "type": "object",
+      "properties": {
+        "botToken": { "type": "string" },
+        "chatId": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["botToken", "chatId", "enabled", "updatedAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Admin or Moderator RBAC assignment keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "MODERATOR"] },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "assignedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "displayName", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "BlockedDevice": {
+      "title": "BlockedDevice",
+      "description": "Hashed device ID blocked by an admin.",
+      "type": "object",
+      "properties": {
+        "deviceHash": { "type": "string" },
+        "reason": { "type": "string" },
+        "userName": { "type": "string" },
+        "blockedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceHash", "reason", "blockedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public donor profile without PII (phone and email strictly isolated).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
+        "division": { "type": "string" },
+        "district": { "type": "string" },
+        "upazila": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "SUSPENDED"] },
+        "dateOfBirth": { "type": "string", "description": "Optional donor date of birth (YYYY-MM-DD or localized)" },
+        "gender": { "type": "string", "enum": ["", "MALE", "FEMALE", "OTHER"], "description": "Optional donor gender" },
+        "donationCount": { "type": "integer" },
+        "lastDonationEpochMs": { "type": "integer" },
+        "profilePhotoBase64": { "type": "string" },
+        "coverPhotoBase64": { "type": "string" },
+        "bio": { "type": "string" },
+        "deviceHash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "bloodGroup", "division", "district", "upazila", "status", "donationCount", "lastDonationEpochMs", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly private PII accessible only to the owner and admins (never moderators or peers).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "deviceHash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "phone", "email", "createdAt", "updatedAt"]
+    },
+    "VerificationDoc": {
+      "title": "VerificationDoc",
+      "description": "Live selfie and NID card front/back images for admin review and Telegram bot forwarding.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "division": { "type": "string" },
+        "district": { "type": "string" },
+        "upazila": { "type": "string" },
+        "selfieBase64": { "type": "string" },
+        "nidFrontBase64": { "type": "string" },
+        "nidBackBase64": { "type": "string" },
+        "telegramSent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "phone", "email", "bloodGroup", "division", "district", "upazila", "telegramSent", "createdAt", "updatedAt"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Social media blood request, donation story, or community notice.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorBloodGroup": { "type": "string" },
+        "authorPhotoBase64": { "type": "string" },
+        "authorLastDonationEpochMs": { "type": "integer" },
+        "content": { "type": "string" },
+        "category": { "type": "string", "enum": ["REQUEST", "STORY", "NOTICE"] },
+        "bloodGroupNeeded": { "type": "string" },
+        "division": { "type": "string" },
+        "district": { "type": "string" },
+        "upazila": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "REMOVED"] },
+        "likeCount": { "type": "integer" },
+        "commentCount": { "type": "integer" },
+        "reportCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorBloodGroup", "content", "category", "status", "likeCount", "commentCount", "reportCount", "createdAt", "updatedAt"]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "User love/like reaction on a post.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "User comment on a post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorBloodGroup": { "type": "string" },
+        "authorPhotoBase64": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "PostReport": {
+      "title": "PostReport",
+      "description": "Abuse or fake post report reviewed by moderators and admins.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "postContentSnippet": { "type": "string" },
+        "postAuthorName": { "type": "string" },
+        "reporterId": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED", "DISMISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "postContentSnippet", "postAuthorName", "reporterId", "reporterName", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Broadcast announcement created by admins.",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyBn": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "category": { "type": "string" },
+        "visible": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleBn", "titleEn", "bodyBn", "bodyEn", "visible", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/app_config/{configId}": { "schema": { "$ref": "#/entities/AppConfig" }, "description": "Global config such as blue tick duration" },
+    "/admin_settings/{settingId}": { "schema": { "$ref": "#/entities/TelegramConfig" }, "description": "Admin-only Telegram bot token and chat ID" },
+    "/roles/{userId}": { "schema": { "$ref": "#/entities/RoleAssignment" }, "description": "Admin and moderator role assignments" },
+    "/blocked_devices/{deviceHash}": { "schema": { "$ref": "#/entities/BlockedDevice" }, "description": "Blocked hashed device IDs" },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Public donor profile without phone or email" },
+    "/users_private/{userId}": { "schema": { "$ref": "#/entities/UserPrivateInfo" }, "description": "Private PII (phone and email) restricted to owner and admin" },
+    "/verification_docs/{userId}": { "schema": { "$ref": "#/entities/VerificationDoc" }, "description": "Live photo and NID images for admin approval and Telegram bot" },
+    "/posts/{postId}": { "schema": { "$ref": "#/entities/Post" }, "description": "Social media blood donation posts" },
+    "/posts/{postId}/likes/{userId}": { "schema": { "$ref": "#/entities/PostLike" }, "description": "Likes on a post" },
+    "/posts/{postId}/comments/{commentId}": { "schema": { "$ref": "#/entities/PostComment" }, "description": "Comments on a post" },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/PostReport" }, "description": "Reports reviewed by moderators and admins" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/AppNotification" }, "description": "Admin broadcast notifications" }
+  }
+}

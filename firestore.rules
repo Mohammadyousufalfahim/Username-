@@ -1,0 +1,463 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ─── Helper Primitives ───────────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email == 'mohammadyousufalfahim@gmail.com' &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/roles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'ADMIN'
+      );
+    }
+
+    function isModerator() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/roles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'MODERATOR'
+      );
+    }
+
+    function isValidBloodGroup(bg) {
+      return bg in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+    }
+
+    // ─── Validation Blueprints ───────────────────────────────────────────────
+    function isValidAppConfig(data) {
+      return data.blueTickDurationDays is int &&
+        data.blueTickDurationDays >= 1 &&
+        data.blueTickDurationDays <= 3650 &&
+        data.blueTickValue is int &&
+        data.blueTickValue >= 1 &&
+        data.blueTickValue <= 3650 &&
+        data.blueTickUnit in ['days', 'months', 'years'] &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTelegramConfig(data) {
+      return data.botToken is string && data.botToken.size() <= 200 &&
+        data.chatId is string && data.chatId.size() <= 64 &&
+        data.enabled is bool &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRole(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.role in ['ADMIN', 'MODERATOR'] &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
+        data.assignedBy is string && data.assignedBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBlockedDevice(data) {
+      return data.deviceHash is string && data.deviceHash.size() >= 6 && data.deviceHash.size() <= 128 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300 &&
+        (!('userName' in data) || (data.userName is string && data.userName.size() <= 100)) &&
+        data.blockedBy is string && data.blockedBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        isValidBloodGroup(data.bloodGroup) &&
+        data.division is string && data.division.size() >= 1 && data.division.size() <= 80 &&
+        data.district is string && data.district.size() >= 1 && data.district.size() <= 80 &&
+        data.upazila is string && data.upazila.size() >= 1 && data.upazila.size() <= 80 &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'] &&
+        data.donationCount is int && data.donationCount >= 0 && data.donationCount <= 500 &&
+        data.lastDonationEpochMs is int && data.lastDonationEpochMs >= 0 &&
+        (!('profilePhotoBase64' in data) || (data.profilePhotoBase64 is string && data.profilePhotoBase64.size() <= 260000)) &&
+        (!('coverPhotoBase64' in data) || (data.coverPhotoBase64 is string && data.coverPhotoBase64.size() <= 260000)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
+        (!('deviceHash' in data) || (data.deviceHash is string && data.deviceHash.size() <= 128)) &&
+        (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 40)) &&
+        (!('gender' in data) || (data.gender in ['', 'MALE', 'FEMALE', 'OTHER'])) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        (!('deviceHash' in data) || (data.deviceHash is string && data.deviceHash.size() <= 128)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVerificationDoc(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        isValidBloodGroup(data.bloodGroup) &&
+        data.division is string && data.division.size() >= 1 && data.division.size() <= 80 &&
+        data.district is string && data.district.size() >= 1 && data.district.size() <= 80 &&
+        data.upazila is string && data.upazila.size() >= 1 && data.upazila.size() <= 80 &&
+        (!('selfieBase64' in data) || (data.selfieBase64 is string && data.selfieBase64.size() <= 260000)) &&
+        (!('nidFrontBase64' in data) || (data.nidFrontBase64 is string && data.nidFrontBase64.size() <= 260000)) &&
+        (!('nidBackBase64' in data) || (data.nidBackBase64 is string && data.nidBackBase64.size() <= 260000)) &&
+        data.telegramSent is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPost(data) {
+      return data.authorId is string && isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        isValidBloodGroup(data.authorBloodGroup) &&
+        (!('authorPhotoBase64' in data) || (data.authorPhotoBase64 is string && data.authorPhotoBase64.size() <= 260000)) &&
+        (!('authorLastDonationEpochMs' in data) || (data.authorLastDonationEpochMs is int && data.authorLastDonationEpochMs >= 0)) &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+        data.category in ['REQUEST', 'STORY', 'NOTICE'] &&
+        (!('bloodGroupNeeded' in data) || (data.bloodGroupNeeded is string && data.bloodGroupNeeded.size() <= 10)) &&
+        (!('division' in data) || (data.division is string && data.division.size() <= 80)) &&
+        (!('district' in data) || (data.district is string && data.district.size() <= 80)) &&
+        (!('upazila' in data) || (data.upazila is string && data.upazila.size() <= 80)) &&
+        (!('imageBase64' in data) || (data.imageBase64 is string && data.imageBase64.size() <= 260000)) &&
+        data.status in ['ACTIVE', 'REMOVED'] &&
+        data.likeCount is int && data.likeCount >= 0 &&
+        data.commentCount is int && data.commentCount >= 0 &&
+        data.reportCount is int && data.reportCount >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPostLike(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPostComment(data) {
+      return data.postId is string && isValidId(data.postId) &&
+        data.authorId is string && isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        (!('authorBloodGroup' in data) || (data.authorBloodGroup is string && data.authorBloodGroup.size() <= 10)) &&
+        (!('authorPhotoBase64' in data) || (data.authorPhotoBase64 is string && data.authorPhotoBase64.size() <= 260000)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPostReport(data) {
+      return data.postId is string && isValidId(data.postId) &&
+        data.postContentSnippet is string && data.postContentSnippet.size() <= 300 &&
+        data.postAuthorName is string && data.postAuthorName.size() <= 100 &&
+        data.reporterId is string && isValidId(data.reporterId) &&
+        data.reporterName is string && data.reporterName.size() <= 100 &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 500 &&
+        data.status in ['OPEN', 'RESOLVED', 'DISMISSED'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 120 &&
+        data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120 &&
+        data.bodyBn is string && data.bodyBn.size() >= 1 && data.bodyBn.size() <= 1000 &&
+        data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 1000 &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 40)) &&
+        data.visible is bool &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // ─── App Config (Blue Tick duration) ─────────────────────────────────────
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(configId) &&
+        incoming().keys().hasAll(['blueTickDurationDays', 'blueTickValue', 'blueTickUnit', 'updatedAt']) &&
+        incoming().keys().hasOnly(['blueTickDurationDays', 'blueTickValue', 'blueTickUnit', 'updatedBy', 'updatedAt']) &&
+        isValidAppConfig(incoming());
+      allow update: if isAdmin() && isValidId(configId) &&
+        isValidAppConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['blueTickDurationDays', 'blueTickValue', 'blueTickUnit', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ─── Admin-Only Telegram Bot Settings ────────────────────────────────────
+    match /admin_settings/{settingId} {
+      allow get: if isAdmin() && isValidId(settingId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(settingId) &&
+        incoming().keys().hasAll(['botToken', 'chatId', 'enabled', 'updatedAt']) &&
+        incoming().keys().hasOnly(['botToken', 'chatId', 'enabled', 'updatedBy', 'updatedAt']) &&
+        isValidTelegramConfig(incoming());
+      allow update: if isAdmin() && isValidId(settingId) &&
+        isValidTelegramConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['botToken', 'chatId', 'enabled', 'updatedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // ─── RBAC Roles (Admin / Moderator) ──────────────────────────────────────
+    match /roles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll(['userId', 'role', 'displayName', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'role', 'displayName', 'email', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        isValidRole(incoming());
+      allow update: if isAdmin() && isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidRole(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'email', 'assignedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ─── Blocked Devices ─────────────────────────────────────────────────────
+    match /blocked_devices/{deviceHash} {
+      allow get: if isSignedIn() && isValidId(deviceHash);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(deviceHash) &&
+        incoming().deviceHash == deviceHash &&
+        incoming().keys().hasAll(['deviceHash', 'reason', 'blockedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['deviceHash', 'reason', 'userName', 'blockedBy', 'createdAt']) &&
+        isValidBlockedDevice(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(deviceHash);
+    }
+
+    // ─── Public Donor Profiles (NO phone, NO email) ──────────────────────────
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isOwner(userId) || isAdmin() || isModerator() || existing().status == 'APPROVED'
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.status == 'APPROVED'
+      );
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'fullName', 'bloodGroup', 'division', 'district', 'upazila', 'status', 'donationCount', 'lastDonationEpochMs', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'fullName', 'bloodGroup', 'division', 'district', 'upazila', 'status', 'donationCount', 'lastDonationEpochMs', 'profilePhotoBase64', 'coverPhotoBase64', 'bio', 'deviceHash', 'dateOfBirth', 'gender', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming()) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().userId == request.auth.uid &&
+            incoming().status == 'PENDING'
+          )
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'bloodGroup', 'division', 'district', 'upazila',
+              'profilePhotoBase64', 'coverPhotoBase64', 'bio', 'deviceHash',
+              'dateOfBirth', 'gender', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ─── Strictly Private PII (phone & email: Owner + Admin ONLY, NOT Mod!) ───
+    match /users_private/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'phone', 'email', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'phone', 'email', 'deviceHash', 'createdAt', 'updatedAt']) &&
+        isValidUserPrivateInfo(incoming()) &&
+        (isAdmin() || (isOwner(userId) && incoming().userId == request.auth.uid));
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidUserPrivateInfo(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (isAdmin() || isOwner(userId)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'deviceHash', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ─── Verification Docs (Live selfie + NID front/back: Owner + Admin ONLY) ─
+    match /verification_docs/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'fullName', 'phone', 'email', 'bloodGroup', 'division', 'district', 'upazila', 'telegramSent', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'fullName', 'phone', 'email', 'bloodGroup', 'division', 'district', 'upazila', 'selfieBase64', 'nidFrontBase64', 'nidBackBase64', 'telegramSent', 'createdAt', 'updatedAt']) &&
+        isValidVerificationDoc(incoming()) && (
+          isAdmin() || (isOwner(userId) && incoming().userId == request.auth.uid && incoming().telegramSent == false)
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidVerificationDoc(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().telegramSent == existing().telegramSent &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'email', 'bloodGroup', 'division', 'district', 'upazila',
+              'selfieBase64', 'nidFrontBase64', 'nidBackBase64', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ─── Social Media Posts ──────────────────────────────────────────────────
+    match /posts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId) && (
+        existing().status == 'ACTIVE' || isModerator() || existing().authorId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isModerator() || resource.data.status == 'ACTIVE'
+      );
+
+      allow create: if isSignedIn() && isValidId(postId) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().status == 'ACTIVE' &&
+        incoming().likeCount == 0 &&
+        incoming().commentCount == 0 &&
+        incoming().reportCount == 0 &&
+        incoming().keys().hasAll(['authorId', 'authorName', 'authorBloodGroup', 'content', 'category', 'status', 'likeCount', 'commentCount', 'reportCount', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['authorId', 'authorName', 'authorBloodGroup', 'authorPhotoBase64', 'authorLastDonationEpochMs', 'content', 'category', 'bloodGroupNeeded', 'division', 'district', 'upazila', 'imageBase64', 'status', 'likeCount', 'commentCount', 'reportCount', 'createdAt', 'updatedAt']) &&
+        isValidPost(incoming());
+
+      allow update: if isSignedIn() && isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          // Moderators can remove or restore reported posts
+          (isModerator() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Author can edit their own active post
+          (existing().authorId == request.auth.uid &&
+            existing().status == 'ACTIVE' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'content', 'category', 'bloodGroupNeeded', 'division', 'district', 'upazila', 'imageBase64', 'status', 'updatedAt'
+            ])) ||
+          // Any signed-in user can update engagement counters atomically
+          (existing().status == 'ACTIVE' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likeCount', 'commentCount', 'reportCount', 'updatedAt']) &&
+            (incoming().likeCount - existing().likeCount >= -1 && incoming().likeCount - existing().likeCount <= 1) &&
+            (incoming().commentCount - existing().commentCount >= -1 && incoming().commentCount - existing().commentCount <= 1) &&
+            (incoming().reportCount - existing().reportCount >= 0 && incoming().reportCount - existing().reportCount <= 1))
+        );
+
+      allow delete: if isSignedIn() && isValidId(postId) && (
+        existing().authorId == request.auth.uid || isModerator()
+      );
+
+      // Post Likes subcollection
+      match /likes/{userId} {
+        allow get, list: if isSignedIn();
+        allow create: if isSignedIn() && isValidId(postId) && isValidId(userId) &&
+          request.auth.uid == userId &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'createdAt']) &&
+          isValidPostLike(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(userId) && request.auth.uid == userId;
+      }
+
+      // Post Comments subcollection
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn();
+        allow create: if isSignedIn() && isValidId(postId) && isValidId(commentId) &&
+          incoming().postId == postId &&
+          incoming().authorId == request.auth.uid &&
+          incoming().keys().hasAll(['postId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+          incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'authorBloodGroup', 'authorPhotoBase64', 'text', 'createdAt']) &&
+          isValidPostComment(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId) && (
+          existing().authorId == request.auth.uid || isModerator()
+        );
+      }
+    }
+
+    // ─── Post Reports (Moderator & Admin review) ─────────────────────────────
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (
+        isModerator() || existing().reporterId == request.auth.uid
+      );
+      allow list: if isModerator();
+
+      allow create: if isSignedIn() && isValidId(reportId) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().keys().hasAll(['postId', 'postContentSnippet', 'postAuthorName', 'reporterId', 'reporterName', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['postId', 'postContentSnippet', 'postAuthorName', 'reporterId', 'reporterName', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+        isValidPostReport(incoming());
+
+      allow update: if isModerator() && isValidId(reportId) &&
+        isValidPostReport(incoming()) &&
+        incoming().postId == existing().postId &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isModerator() && isValidId(reportId);
+    }
+
+    // ─── App Broadcast Notifications ─────────────────────────────────────────
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().visible == true || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.visible == true);
+
+      allow create: if isAdmin() && isValidId(notificationId) &&
+        incoming().keys().hasAll(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'visible', 'createdBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'category', 'visible', 'createdBy', 'createdAt']) &&
+        isValidNotification(incoming());
+
+      allow update: if isAdmin() && isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'category', 'visible']);
+
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+  }
+}
